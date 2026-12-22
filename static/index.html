@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Victorian emergency and aviation monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/320px 1fr;font:16px 'Barlow Semi Condensed',sans-serif;background:#17302b;color:#eef2e6}
+header{grid-column:1/3;padding:8px 14px;border-bottom:4px solid #f2c230;display:flex;gap:18px;flex-wrap:wrap}h1{font-size:20px;margin:0}
+aside{overflow:auto;padding:12px}input[type=search]{width:100%;box-sizing:border-box;padding:6px;font:inherit}label{display:block;margin:6px 0}
+li{cursor:pointer;margin:8px 0}ul{padding:0;list-style:none}pre{white-space:pre-wrap;font:inherit;border-top:1px solid #567}
+@media(max-width:700px){body{grid-template:auto 60vh auto/1fr}header{grid-column:1}#map{grid-row:2}}</style>
+<header><h1>Victoria monitor</h1><span>Not an official emergency service. In danger, call 000.</span><span id="health"></span></header>
+<aside><input type="search" id="q" placeholder="Search incidents and stations"><div id="layers"></div><pre id="info">Select something on the map.</pre><ul id="list"></ul></aside><div id="map"></div>
+<script>
+const $=id=>document.getElementById(id), C={incidents:'#d9480f',stations:'#1c6e5a',aircraft:'#5f3dc4'}, data={};
+const map=new maplibregl.Map({container:'map',bounds:[[140.9,-39.2],[150.1,-33.9]],style:{version:8,sources:{o:{type:'raster',tileSize:256,tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],attribution:'© OpenStreetMap contributors'}},layers:[{id:'o',type:'raster',source:'o'}]}});
+function show(p){const {raw,cap,...r}=p;$('info').textContent=Object.entries(r).filter(e=>e[1]!=null&&e[1]!=='').map(e=>e.join(': ')).join('\n')}
+function arrow(){const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');x.fillStyle=C.aircraft;x.beginPath();x.moveTo(12,1);x.lineTo(21,22);x.lineTo(12,17);x.lineTo(3,22);x.fill();return x.getImageData(0,0,24,24)}
+function points(k){return {type:'FeatureCollection',features:data[k].features.flatMap(f=>{const g=f.geometry;if(!g)return[];const p=(g.type=='GeometryCollection'?g.geometries:[g]).find(x=>x.type=='Point');return p?[{...f,geometry:p}]:[]})}}
+function list(){const q=$('q').value.toLowerCase(),o=$('list');o.replaceChildren();['incidents','stations'].forEach(k=>(data[k]?.features||[]).filter(f=>!q?k=='incidents':JSON.stringify(f.properties).toLowerCase().includes(q)).slice(0,100).forEach(f=>{const p=f.properties,li=document.createElement('li');li.textContent=k=='stations'?`${p.name} (${p.type})`:`${p.category2||p.category1}, ${p.location||'location not given'}: ${p.status||'status unknown'}`;li.onclick=()=>{show(p);const g=points(k).features.find(x=>x.properties===p);if(g)map.flyTo({center:g.geometry.coordinates,zoom:11})};o.append(li)}))}
+async function load(k){try{data[k]=await(await fetch('/api/items/'+k)).json()}catch{return}
+ map.getSource(k).setData(points(k));if(k=='incidents')map.getSource('areas').setData({type:'FeatureCollection',features:data[k].features.flatMap(f=>(f.geometry?.geometries||[f.geometry]).filter(g=>g?.type.includes('Polygon')&&f.properties.feedType=='warning').map(g=>({type:'Feature',geometry:g,properties:{}})))});list()}
+async function health(){try{const h=await(await fetch('/api/health')).json();$('health').textContent=Object.entries(h).map(([k,v])=>`${k} ${v.state}`).join(', ')}catch{$('health').textContent='Server unreachable. Map data may be old.'}}
+map.on('load',()=>{map.addImage('plane',arrow());const empty={type:'FeatureCollection',features:[]};
+ map.addSource('areas',{type:'geojson',data:empty});map.addLayer({id:'areas',type:'fill',source:'areas',paint:{'fill-color':'#f2c230','fill-opacity':.3}});
+ for(const k of ['stations','incidents','aircraft']){map.addSource(k,{type:'geojson',data:empty,cluster:k=='stations',clusterMaxZoom:9});
+  map.addLayer(k=='aircraft'?{id:k,type:'symbol',source:k,layout:{'icon-image':'plane','icon-rotate':['coalesce',['get','heading'],0],'icon-allow-overlap':true}}:{id:k,type:'circle',source:k,paint:{'circle-color':C[k],'circle-radius':['case',['has','point_count'],12,6],'circle-stroke-color':'#fff','circle-stroke-width':1.5}});
+  map.on('click',k,e=>{const p=e.features[0].properties;p.point_count?map.easeTo({center:e.lngLat,zoom:map.getZoom()+2}):show(p)})}
+ for(const k of ['incidents','stations','aircraft','areas','helicopters only']){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=k!='helicopters only';c.onchange=()=>k=='helicopters only'?map.setFilter('aircraft',c.checked?['==',['get','category'],'Helicopter']:null):map.setLayoutProperty(k,'visibility',c.checked?'visible':'none');l.append(c,' '+(k=='areas'?'warning areas':k));$('layers').append(l)}
+ const all=()=>{load('incidents');load('aircraft');health()};all();load('stations');setInterval(all,30000);setInterval(()=>load('stations'),300000)});
+$('q').oninput=list;
+</script>
