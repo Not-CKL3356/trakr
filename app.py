@@ -113,7 +113,7 @@ def index(): return FileResponse("static/index.html")
 @app.get("/api/items/{kind}")
 async def items(kind: str):
     rows = await db.fetch("""SELECT key,source,props,first_seen,last_seen,ST_AsGeoJSON(geom) g FROM item
-      WHERE kind=$1 AND current""", kind)
+      WHERE kind=$1 AND current AND (kind<>'aircraft' OR last_seen > now() - interval '15 minutes')""", kind)
     return {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": json.loads(r["g"]) if r["g"] else None,
         "properties": {**json.loads(r["props"]), "data_source": r["source"], "first_seen": r["first_seen"].isoformat(),
                        "collected": r["last_seen"].isoformat()}} for r in rows]}
